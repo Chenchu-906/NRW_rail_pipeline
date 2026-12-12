@@ -68,16 +68,17 @@ def score_upcoming():
     # 1. Load trained model (retrain automatically if sklearn version differs)
     try:
         model = joblib.load("rail_delay_model.joblib")
+        reg_model = joblib.load("rail_delay_regressor.joblib")
     except (FileNotFoundError, TypeError, ValueError):
         from train_model import train
         train()
         model = joblib.load("rail_delay_model.joblib")
+        reg_model = joblib.load("rail_delay_regressor.joblib")
 
-    # 2. Compute probability of severe delay (>= 6 min) or cancellation
-    df["delay_risk_prob"] = model.predict_proba(df[features])[:, 1].round(3)
-
-    # 3. Map probabilities to LOW / MEDIUM / HIGH risk tiers
+    probs = model.predict_proba(df[features])[:, 1]
+    df["delay_risk_prob"] = probs.round(3)
     df["risk_level"] = df["delay_risk_prob"].apply(assign_risk_level)
+    df["predicted_delay_min"] = reg_model.predict(df[features]).clip(min=0).round(1)
 
     # 4. Build list of tuples for database UPSERT
     rows = [
@@ -85,25 +86,26 @@ def score_upcoming():
             r.stop_id,
             r.eva_no,
             r.train_name,
-            r.destination,
             r.planned_dep,
+            r.destination,
             float(r.delay_risk_prob),
-            r.risk_level,
+            str(r.risk_level),
+            float(r.predicted_delay_min),
         )
         for r in df.itertuples()
     ]
 
     upsert_sql = """
-        INSERT INTO pred_train_risks (
-            stop_id, eva_no, train_name, destination, planned_dep, delay_risk_prob, risk_level
-        )
-        VALUES %s
-        ON CONFLICT (stop_id) DO UPDATE SET
-            destination = EXCLUDED.destination,
-            delay_risk_prob = EXCLUDED.delay_risk_prob,
-            risk_level = EXCLUDED.risk_level,
-            scored_at = NOW();
-    """
+                 INSERT INTO pred_train_risks (stop_id, eva_no, train_name, planned_dep, destination,
+                                               delay_risk_prob, risk_level, predicted_delay_min)
+                 VALUES %s ON CONFLICT (stop_id) DO \
+                 UPDATE SET
+                     destination = EXCLUDED.destination, 
+                     delay_risk_prob = EXCLUDED.delay_risk_prob,
+                     risk_level = EXCLUDED.risk_level,
+                     predicted_delay_min = EXCLUDED.predicted_delay_min,
+                     scored_at = NOW();
+                 """
 
     with conn:
         with conn.cursor() as cur:
@@ -119,6 +121,7 @@ def score_upcoming():
                 "planned_dep",
                 "delay_risk_prob",
                 "risk_level",
+                "predicted_delay_min",
             ]
         ]
         .head(10)

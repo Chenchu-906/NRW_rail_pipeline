@@ -8,6 +8,8 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.metrics import classification_report, mean_absolute_error, roc_auc_score
 
 load_dotenv()
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -18,6 +20,8 @@ SELECT
     eva_no,
     SPLIT_PART(train_name, ' ', 1) AS train_category, -- e.g., RE, RB, S, ICE
     train_name,
+    delay_min,
+    is_cancelled,
     EXTRACT(HOUR FROM planned_dep) AS hour_of_day,
     EXTRACT(DOW FROM planned_dep) AS day_of_week,     -- 0=Sun, 6=Sat
     CASE WHEN planned_platform IS DISTINCT FROM actual_platform THEN 1 ELSE 0 END AS platform_changed,
@@ -106,6 +110,40 @@ def train():
 
     # Save trained artifact
     joblib.dump(model, "rail_delay_model.joblib")
+    # --- 2. Train Delay Duration Regressor (minutes) ---
+    df_reg = df[~df["is_cancelled"]].copy()
+    X_reg = df_reg[features]
+    y_reg = df_reg["delay_min"].clip(lower=0)
+
+    reg_split = int(len(df_reg) * 0.8)
+    X_reg_train, X_reg_test = X_reg.iloc[:reg_split], X_reg.iloc[reg_split:]
+    y_reg_train, y_reg_test = y_reg.iloc[:reg_split], y_reg.iloc[reg_split:]
+
+    reg_model = Pipeline(
+        steps=[
+            ("prep", preprocessor),
+            (
+                "reg",
+                RandomForestRegressor(
+                    n_estimators=150,
+                    max_depth=10,
+                    random_state=42,
+                ),
+            ),
+        ]
+    )
+
+    reg_model.fit(X_reg_train, y_reg_train)
+    reg_preds = reg_model.predict(X_reg_test)
+    mae = mean_absolute_error(y_reg_test, reg_preds)
+    bias = (reg_preds - y_reg_test).mean()
+
+    print(f"\n--- Delay Duration Regressor ---")
+    print(f"MAE:  {mae:.2f} min")
+    print(f"Bias: {bias:+.2f} min")
+
+    joblib.dump(reg_model, "rail_delay_regressor.joblib")
+    print("Saved trained regressor to rail_delay_regressor.joblib")
     print("Saved trained model to rail_delay_model.joblib")
 
 
