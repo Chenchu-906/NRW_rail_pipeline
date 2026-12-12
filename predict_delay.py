@@ -23,6 +23,7 @@ SELECT
     s.station_name,
     SPLIT_PART(f.train_name, ' ', 1) AS train_category,
     f.train_name,
+    COALESCE(f.destination, 'Unknown') AS destination,
     f.planned_dep,
     EXTRACT(HOUR FROM f.planned_dep) AS hour_of_day,
     EXTRACT(DOW FROM f.planned_dep) AS day_of_week,
@@ -78,6 +79,7 @@ def score_upcoming():
             r.stop_id,
             r.eva_no,
             r.train_name,
+            r.destination,
             r.planned_dep,
             float(r.delay_risk_prob),
             r.risk_level,
@@ -87,10 +89,11 @@ def score_upcoming():
 
     upsert_sql = """
         INSERT INTO pred_train_risks (
-            stop_id, eva_no, train_name, planned_dep, delay_risk_prob, risk_level
+            stop_id, eva_no, train_name, destination, planned_dep, delay_risk_prob, risk_level
         )
         VALUES %s
         ON CONFLICT (stop_id) DO UPDATE SET
+            destination = EXCLUDED.destination,
             delay_risk_prob = EXCLUDED.delay_risk_prob,
             risk_level = EXCLUDED.risk_level,
             scored_at = NOW();
@@ -101,7 +104,20 @@ def score_upcoming():
             execute_values(cur, upsert_sql, rows)
 
     print(f"Scored and upserted {len(rows)} upcoming train departures:")
-    print(df[["train_name", "planned_dep","station_name", "delay_risk_prob", "risk_level"]].head(10).to_string(index=False))
+    print(
+        df[
+            [
+                "station_name",
+                "train_name",
+                "destination",
+                "planned_dep",
+                "delay_risk_prob",
+                "risk_level",
+            ]
+        ]
+        .head(10)
+        .to_string(index=False)
+    )
     conn.close()
 
 
