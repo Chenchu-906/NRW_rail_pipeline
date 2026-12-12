@@ -56,3 +56,8 @@ Requirements: Python 3.11+, a Supabase PostgreSQL database, and API credentials 
    git clone [https://github.com/Chenchu-906/NRW_rail_pipeline.git](https://github.com/Chenchu-906/NRW_rail_pipeline.git)
    cd NRW_rail_pipeline
    pip install -r requirements.txt
+   
+![img.png](img.png) 
+
+
+![img_1.png](img_1.png)
