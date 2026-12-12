@@ -46,9 +46,7 @@ from sklearn.model_selection import cross_val_score
 from sklearn.preprocessing import LabelBinarizer, label_binarize
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.utils._array_api import (
-    device as array_api_device,
-)
-from sklearn.utils._array_api import (
+    array_device,
     get_namespace,
     yield_namespace_device_dtype_combinations,
 )
@@ -3173,6 +3171,9 @@ def test_balanced_accuracy_score(y_true, y_pred):
     assert adjusted == (balanced - chance) / (1 - chance)
 
 
+# TODO(1.12): remove the filterwarnings when the default value of average in
+# precision_recall_fscore_support is changed.
+@pytest.mark.filterwarnings("ignore:.*default value of `average`.*:FutureWarning")
 @pytest.mark.parametrize(
     "metric",
     [
@@ -3490,6 +3491,35 @@ def test_d2_log_loss_score_raises():
         d2_log_loss_score(y_true, y_proba, labels=labels)
 
 
+@pytest.mark.parametrize(
+    "array_namespace, device_name, dtype_name",
+    yield_namespace_device_dtype_combinations(),
+)
+def test_d2_log_loss_score_array_api_precision(
+    array_namespace, device_name, dtype_name
+):
+    """Check that the null model uses the precision of `y_proba`.
+
+    The labels are integers: the default floating point dtype of the namespace can
+    be lower than the dtype of `y_proba`.
+    """
+    xp, device = _array_api_for_tests(array_namespace, device_name, dtype_name)
+    rng = np.random.RandomState(0)
+    y_true = rng.randint(0, 2, size=21)
+    y_proba = rng.uniform(0.05, 0.95, size=21)
+    y_proba = np.stack([1 - y_proba, y_proba], axis=1).astype(dtype_name)
+
+    expected = d2_log_loss_score(y_true, y_proba)
+    with config_context(array_api_dispatch=True):
+        score = d2_log_loss_score(
+            xp.asarray(y_true, device=device), xp.asarray(y_proba, device=device)
+        )
+
+    assert score == pytest.approx(
+        expected, rel=1e-4 if dtype_name == "float32" else 1e-12
+    )
+
+
 # TODO(1.11): Remove
 def test_d2_log_loss_score_y_pred_deprecation():
     """Test `y_pred` deprecation in favor of `y_proba` for `d2_log_loss_score`."""
@@ -3733,4 +3763,16 @@ def test_confusion_matrix_array_api(array_namespace, device_name, dtype_name):
     with config_context(array_api_dispatch=True):
         result = confusion_matrix(y_true, y_pred, labels=labels)
         assert get_namespace(result)[0] == get_namespace(y_pred)[0]
-        assert array_api_device(result) == array_api_device(y_pred)
+        assert array_device(result) == array_device(y_pred)
+
+
+# TODO(1.12): remove
+def test_precision_recall_fscore_support_average_deprecation_warning():
+    """Test the future warning for `average` in precision_recall_fscore_support."""
+
+    with pytest.warns(
+        FutureWarning, match="`average` will change from None to 'binary' in 1.12"
+    ):
+        precision_recall_fscore_support(y_true=[1, 2, 3], y_pred=[1, 2, 3])
+
+    precision_recall_fscore_support(y_true=[1, 2, 3], y_pred=[1, 2, 3], average=None)

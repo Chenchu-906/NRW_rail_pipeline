@@ -434,7 +434,9 @@ def pytest_addoption(parser, pluginmanager):
 
 def pytest_runtest_setup(item):
     if "no_check_spmatrix" in item.keywords and item.config.option.check_spmatrix:
-        pytest.skip("skip due to check_spmatrix scipy patch breaking this test")
+        pytest.skip(
+            "do not apply the check_spmatrix scipy patch as it breaks this test"
+        )
 
 
 def pytest_configure(config):
@@ -469,6 +471,15 @@ def pytest_configure(config):
         # - uses align_api_if_sparse(X) just before returning a sparse object
         munge_scipy_to_check_spmatrix_usage()
 
+    # Can't use a pytest option for this, because CI uses --pyargs; see
+    # https://github.com/pytest-dev/pytest/issues/1596 for details. So use an
+    # environment variable.
+    if environ.get("SKLEARN_TESTS_USE_THREADING_BACKEND_WITH_HIGH_PARALLELISM") == "1":
+        # Use extra threads to increase chances of race conditions:
+        joblib.parallel_config(backend="threading", n_jobs=joblib.cpu_count() * 2)
+        # Until we fix all failing tests in later PRs, we're going to skip them:
+        environ["SKLEARN_TESTS_USE_THREADING_BACKEND_WITH_HIGH_PARALLELISM"] = "1"
+
     if not PARALLEL_RUN_AVAILABLE:
         config.addinivalue_line(
             "markers",
@@ -496,6 +507,19 @@ def hide_available_pandas(monkeypatch):
 
     def mocked_import(name, *args, **kwargs):
         if name == "pandas":
+            raise ImportError()
+        return import_orig(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", mocked_import)
+
+
+@pytest.fixture
+def hide_available_matplotlib(monkeypatch):
+    """Pretend matplotlib was not installed."""
+    import_orig = builtins.__import__
+
+    def mocked_import(name, *args, **kwargs):
+        if name == "matplotlib":
             raise ImportError()
         return import_orig(name, *args, **kwargs)
 

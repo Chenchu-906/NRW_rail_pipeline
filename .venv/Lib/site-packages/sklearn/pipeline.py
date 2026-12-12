@@ -119,8 +119,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
 
     Read more in the :ref:`User Guide <pipeline>`.
 
-    .. versionadded:: 0.5
-
     Parameters
     ----------
     steps : list of tuples
@@ -129,7 +127,7 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         must define `fit`. All non-last steps must also define `transform`. See
         :ref:`Combining Estimators <combining_estimators>` for more details.
 
-    transform_input : list of str, default=None
+    transform_input : tuple or list of str, default=("X_val",)
         The names of the :term:`metadata` parameters that should be transformed by the
         pipeline before passing it to the step consuming it.
 
@@ -138,10 +136,15 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         them. Requirement is defined via :ref:`metadata routing <metadata_routing>`.
         For instance, this can be used to pass a validation set through the pipeline.
 
-        You can only set this if metadata routing is enabled, which you
+        By default, the validation set `X_val` is always transformed.
+
+        You can only use this if metadata routing is enabled, which you
         can enable using ``sklearn.set_config(enable_metadata_routing=True)``.
 
         .. versionadded:: 1.6
+
+        .. versionchanged:: 1.10
+            The default changed from `None` to `("X_val",)`.
 
     memory : str or object with the joblib.Memory interface, default=None
         Used to cache the fitted transformers of the pipeline. The last step
@@ -174,8 +177,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         Number of features seen during :term:`fit`. Only defined if the
         underlying first estimator in `steps` exposes such an attribute
         when fit.
-
-        .. versionadded:: 0.24
 
     feature_names_in_ : ndarray of shape (`n_features_in_`,)
         Names of features seen during :term:`fit`. Only defined if the
@@ -210,12 +211,14 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
     # BaseEstimator interface
     _parameter_constraints: dict = {
         "steps": [list, Hidden(tuple)],
-        "transform_input": [list, None],
+        "transform_input": [list, tuple, None],
         "memory": [None, str, HasMethods(["cache"])],
         "verbose": ["boolean"],
     }
 
-    def __init__(self, steps, *, transform_input=None, memory=None, verbose=False):
+    def __init__(
+        self, steps, *, transform_input=("X_val",), memory=None, verbose=False
+    ):
         self.steps = steps
         self.transform_input = transform_input
         self.memory = memory
@@ -419,6 +422,8 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             for name, step in self.steps
             if step is not None
         }
+        # No metadata for the callbacks when routing is disabled.
+        per_step["callback"] = {"on_fit_task_begin": {}, "on_fit_task_end": {}}
         for pname, pval in props.items():
             if "__" not in pname:
                 raise ValueError(
@@ -468,11 +473,11 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         if (
             self.transform_input is None
             or not all_params
-            or not step_params
+            or not any(step_params.values())
             or step_idx == 0
         ):
             # we only need to process step_params if transform_input is set
-            # and metadata is given by the user.
+            # and metadata is given by the user and routed to the step.
             return step_params
 
         sub_pipeline = self[:step_idx]
@@ -528,21 +533,36 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
 
         fit_transform_one_cached = memory.cache(
             _fit_transform_one_with_callbacks,
-            # caller and callback_ctx are not part of the transformer's fit result.
-            # hashing them would break cache hits (Pipeline state / context changes
-            # across fit calls).
-            ignore=["caller", "callback_ctx"],
+            # caller, callback_ctx and callback_params are not part of the transformer's
+            # fit result. hashing them would break cache hits (Pipeline state / context
+            # changes across fit calls).
+            ignore=["caller", "callback_ctx", "callback_params"],
         )
 
         for step_idx, name, transformer in self._iter(
             with_final=False, filter_passthrough=False
         ):
             subcontext = callback_ctx.subcontext(task_name=f"fit-transform-{name}")
+            callback_params = self._get_metadata_for_step(
+                step_idx=step_idx,
+                step_params=routed_params["callback"],
+                all_params=raw_params,
+            )
 
             if transformer is None or transformer == "passthrough":
                 with _print_elapsed_time("Pipeline", self._log_message(step_idx)):
-                    subcontext.call_on_fit_task_begin(estimator=self, X=X, y=y)
-                    subcontext.call_on_fit_task_end(estimator=self, X=X, y=y)
+                    subcontext.call_on_fit_task_begin(
+                        estimator=self,
+                        X=X,
+                        y=y,
+                        metadata=callback_params["on_fit_task_begin"],
+                    )
+                    subcontext.call_on_fit_task_end(
+                        estimator=self,
+                        X=X,
+                        y=y,
+                        metadata=callback_params["on_fit_task_end"],
+                    )
                     continue
 
             if hasattr(memory, "location") and memory.location is None:
@@ -568,6 +588,7 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
                 params=step_params,
                 caller=self,
                 callback_ctx=subcontext,
+                callback_params=callback_params,
             )
             # Replace the transformer of the step with the fitted
             # transformer. This is necessary when loading the transformer
@@ -619,36 +640,72 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             Pipeline with fitted steps.
         """
         callback_ctx = self._init_callback_context(max_subtasks=len(self.steps))
-        callback_ctx.call_on_fit_task_begin(estimator=self, X=X, y=y)
 
-        if not _routing_enabled() and self.transform_input is not None:
+        if (
+            not _routing_enabled()
+            and self.transform_input  # don't raise for None or ()
+            and self.transform_input != ("X_val",)
+        ):
             raise ValueError(
-                "The `transform_input` parameter can only be set if metadata "
+                "The `transform_input` parameter can only be used if metadata "
                 "routing is enabled. You can enable metadata routing using "
                 "`sklearn.set_config(enable_metadata_routing=True)`."
             )
 
         routed_params = self._check_method_params(method="fit", props=params)
+        root_callback_params = self._get_metadata_for_step(
+            step_idx=0, step_params=routed_params["callback"], all_params=params
+        )
+        callback_ctx.call_on_fit_task_begin(
+            estimator=self, X=X, y=y, metadata=root_callback_params["on_fit_task_begin"]
+        )
         Xt = self._fit(
             X, y, routed_params, raw_params=params, callback_ctx=callback_ctx
         )
         with _print_elapsed_time("Pipeline", self._log_message(len(self.steps) - 1)):
             subcontext = callback_ctx.subcontext(task_name="fit-final-estimator")
+            callback_params = self._get_metadata_for_step(
+                step_idx=len(self) - 1,
+                step_params=routed_params["callback"],
+                all_params=params,
+            )
             if self._final_estimator != "passthrough":
                 with subcontext.propagate_callback_context(self._final_estimator):
-                    subcontext.call_on_fit_task_begin(estimator=self, X=Xt, y=y)
+                    subcontext.call_on_fit_task_begin(
+                        estimator=self,
+                        X=Xt,
+                        y=y,
+                        metadata=callback_params["on_fit_task_begin"],
+                    )
                     last_step_params = self._get_metadata_for_step(
                         step_idx=len(self) - 1,
                         step_params=routed_params[self.steps[-1][0]],
                         all_params=params,
                     )
                     self._final_estimator.fit(Xt, y, **last_step_params["fit"])
-                    subcontext.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+                    subcontext.call_on_fit_task_end(
+                        estimator=self,
+                        X=Xt,
+                        y=y,
+                        metadata=callback_params["on_fit_task_end"],
+                    )
             else:
-                subcontext.call_on_fit_task_begin(estimator=self, X=Xt, y=y)
-                subcontext.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+                subcontext.call_on_fit_task_begin(
+                    estimator=self,
+                    X=Xt,
+                    y=y,
+                    metadata=callback_params["on_fit_task_begin"],
+                )
+                subcontext.call_on_fit_task_end(
+                    estimator=self,
+                    X=Xt,
+                    y=y,
+                    metadata=callback_params["on_fit_task_end"],
+                )
 
-        callback_ctx.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+        callback_ctx.call_on_fit_task_end(
+            estimator=self, X=Xt, y=y, metadata=root_callback_params["on_fit_task_end"]
+        )
 
         return self
 
@@ -706,9 +763,14 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         callback_ctx = self._init_callback_context(
             task_name="fit-transform", max_subtasks=len(self.steps)
         )
-        callback_ctx.call_on_fit_task_begin(estimator=self, X=X, y=y)
 
         routed_params = self._check_method_params(method="fit_transform", props=params)
+        root_callback_params = self._get_metadata_for_step(
+            step_idx=0, step_params=routed_params["callback"], all_params=params
+        )
+        callback_ctx.call_on_fit_task_begin(
+            estimator=self, X=X, y=y, metadata=root_callback_params["on_fit_task_begin"]
+        )
         Xt = self._fit(
             X, y, routed_params, raw_params=params, callback_ctx=callback_ctx
         )
@@ -718,9 +780,19 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             subcontext = callback_ctx.subcontext(
                 task_name="fit-transform-final-estimator"
             )
+            callback_params = self._get_metadata_for_step(
+                step_idx=len(self) - 1,
+                step_params=routed_params["callback"],
+                all_params=params,
+            )
             if last_step != "passthrough":
                 with subcontext.propagate_callback_context(self._final_estimator):
-                    subcontext.call_on_fit_task_begin(estimator=self, X=Xt, y=y)
+                    subcontext.call_on_fit_task_begin(
+                        estimator=self,
+                        X=Xt,
+                        y=y,
+                        metadata=callback_params["on_fit_task_begin"],
+                    )
                     last_step_params = self._get_metadata_for_step(
                         step_idx=len(self) - 1,
                         step_params=routed_params[self.steps[-1][0]],
@@ -734,12 +806,29 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
                         Xt = last_step.fit(Xt, y, **last_step_params["fit"]).transform(
                             Xt, **last_step_params["transform"]
                         )
-                    subcontext.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+                    subcontext.call_on_fit_task_end(
+                        estimator=self,
+                        X=Xt,
+                        y=y,
+                        metadata=callback_params["on_fit_task_end"],
+                    )
             else:
-                subcontext.call_on_fit_task_begin(estimator=self, X=Xt, y=y)
-                subcontext.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+                subcontext.call_on_fit_task_begin(
+                    estimator=self,
+                    X=Xt,
+                    y=y,
+                    metadata=callback_params["on_fit_task_begin"],
+                )
+                subcontext.call_on_fit_task_end(
+                    estimator=self,
+                    X=Xt,
+                    y=y,
+                    metadata=callback_params["on_fit_task_end"],
+                )
 
-        callback_ctx.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+        callback_ctx.call_on_fit_task_end(
+            estimator=self, X=Xt, y=y, metadata=root_callback_params["on_fit_task_end"]
+        )
 
         return Xt
 
@@ -764,8 +853,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             - If `enable_metadata_routing=True`: Parameters requested and accepted by
               steps. Each step must have requested certain metadata for these parameters
               to be forwarded to them.
-
-            .. versionadded:: 0.20
 
             .. versionchanged:: 1.4
                 Parameters are now passed to the ``transform`` method of the
@@ -831,8 +918,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
               steps. Each step must have requested certain metadata for these parameters
               to be forwarded to them.
 
-            .. versionadded:: 0.20
-
             .. versionchanged:: 1.4
                 Parameters are now passed to the ``transform`` method of the
                 intermediate steps as well, if requested, and if
@@ -854,16 +939,31 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
         callback_ctx = self._init_callback_context(
             task_name="fit-predict", max_subtasks=len(self.steps)
         )
-        callback_ctx.call_on_fit_task_begin(estimator=self, X=X, y=y)
 
         routed_params = self._check_method_params(method="fit_predict", props=params)
+        root_callback_params = self._get_metadata_for_step(
+            step_idx=0, step_params=routed_params["callback"], all_params=params
+        )
+        callback_ctx.call_on_fit_task_begin(
+            estimator=self, X=X, y=y, metadata=root_callback_params["on_fit_task_begin"]
+        )
         Xt = self._fit(
             X, y, routed_params, raw_params=params, callback_ctx=callback_ctx
         )
 
         subcontext = callback_ctx.subcontext(task_name="fit-predict-final-estimator")
+        callback_params = self._get_metadata_for_step(
+            step_idx=len(self) - 1,
+            step_params=routed_params["callback"],
+            all_params=params,
+        )
         with subcontext.propagate_callback_context(self._final_estimator):
-            subcontext.call_on_fit_task_begin(estimator=self, X=Xt, y=y)
+            subcontext.call_on_fit_task_begin(
+                estimator=self,
+                X=Xt,
+                y=y,
+                metadata=callback_params["on_fit_task_begin"],
+            )
 
             params_last_step = routed_params[self.steps[-1][0]]
             with _print_elapsed_time(
@@ -873,9 +973,16 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
                     Xt, y, **params_last_step.get("fit_predict", {})
                 )
 
-            subcontext.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+            subcontext.call_on_fit_task_end(
+                estimator=self,
+                X=Xt,
+                y=y,
+                metadata=callback_params["on_fit_task_end"],
+            )
 
-        callback_ctx.call_on_fit_task_end(estimator=self, X=Xt, y=y)
+        callback_ctx.call_on_fit_task_end(
+            estimator=self, X=Xt, y=y, metadata=root_callback_params["on_fit_task_end"]
+        )
 
         return y_pred
 
@@ -901,8 +1008,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             - If `enable_metadata_routing=True`: Parameters requested and accepted by
               steps. Each step must have requested certain metadata for these parameters
               to be forwarded to them.
-
-            .. versionadded:: 0.20
 
             .. versionchanged:: 1.4
                 Parameters are now passed to the ``transform`` method of the
@@ -1029,8 +1134,6 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             - If `enable_metadata_routing=True`: Parameters requested and accepted by
               steps. Each step must have requested certain metadata for these parameters
               to be forwarded to them.
-
-            .. versionadded:: 0.20
 
             .. versionchanged:: 1.4
                 Parameters are now passed to the ``transform`` method of the
@@ -1370,6 +1473,9 @@ class Pipeline(CallbackSupportMixin, _BaseComposition):
             routing information.
         """
         router = MetadataRouter(owner=self)
+        self._add_callback_routing(
+            router, callers=("fit", "fit_transform", "fit_predict")
+        )
 
         # first we add all steps except the last one
         for _, name, trans in self._iter(with_final=False, filter_passthrough=True):
@@ -1457,7 +1563,7 @@ def _name_estimators(estimators):
     return list(zip(names, estimators))
 
 
-def make_pipeline(*steps, memory=None, transform_input=None, verbose=False):
+def make_pipeline(*steps, memory=None, transform_input=("X_val",), verbose=False):
     """Construct a :class:`Pipeline` from the given estimators.
 
     This is a shorthand for the :class:`Pipeline` constructor; it does not
@@ -1479,16 +1585,21 @@ def make_pipeline(*steps, memory=None, transform_input=None, verbose=False):
         or ``steps`` to inspect estimators within the pipeline. Caching the
         transformers is advantageous when fitting is time consuming.
 
-    transform_input : list of str, default=None
+    transform_input : tuple or list of str, default=("X_val",)
         This enables transforming some input arguments to ``fit`` (other than ``X``)
         to be transformed by the steps of the pipeline up to the step which requires
         them. Requirement is defined via :ref:`metadata routing <metadata_routing>`.
         This can be used to pass a validation set through the pipeline for instance.
 
-        You can only set this if metadata routing is enabled, which you
+        By default, the validation set `X_val` is always transformed.
+
+        You can only use this if metadata routing is enabled, which you
         can enable using ``sklearn.set_config(enable_metadata_routing=True)``.
 
         .. versionadded:: 1.6
+
+        .. versionchanged:: 1.10
+            The default changed from `None` to `("X_val",)`.
 
     verbose : bool, default=False
         If True, the time elapsed while fitting each step will be printed as it
@@ -1586,15 +1697,26 @@ def _fit_transform_one_with_callbacks(
     *,
     caller,
     callback_ctx,
+    callback_params,
 ):
     with callback_ctx.propagate_callback_context(transformer):
-        callback_ctx.call_on_fit_task_begin(estimator=caller, X=X, y=y)
+        callback_ctx.call_on_fit_task_begin(
+            estimator=caller,
+            X=X,
+            y=y,
+            metadata=callback_params["on_fit_task_begin"],
+        )
 
         Xt, transformer = _fit_transform_one(
             transformer, X, y, weight, message_clsname, message, params
         )
 
-        callback_ctx.call_on_fit_task_end(estimator=caller, X=Xt, y=y)
+        callback_ctx.call_on_fit_task_end(
+            estimator=caller,
+            X=Xt,
+            y=y,
+            metadata=callback_params["on_fit_task_end"],
+        )
 
     return Xt, transformer
 
@@ -1622,8 +1744,6 @@ class FeatureUnion(TransformerMixin, _BaseComposition):
 
     Read more in the :ref:`User Guide <feature_union>`.
 
-    .. versionadded:: 0.13
-
     Parameters
     ----------
     transformer_list : list of (str, transformer) tuples
@@ -1634,9 +1754,6 @@ class FeatureUnion(TransformerMixin, _BaseComposition):
 
         .. versionadded:: 1.1
            Added the option `"passthrough"`.
-
-        .. versionchanged:: 0.22
-           Deprecated `None` as a transformer in favor of 'drop'.
 
     n_jobs : int, default=None
         Number of jobs to run in parallel.
@@ -1678,8 +1795,6 @@ class FeatureUnion(TransformerMixin, _BaseComposition):
         Number of features seen during :term:`fit`. Only defined if the
         underlying first transformer in `transformer_list` exposes such an
         attribute when fit.
-
-        .. versionadded:: 0.24
 
     feature_names_in_ : ndarray of shape (`n_features_in_`,)
         Names of features seen during :term:`fit`. Defined only when
