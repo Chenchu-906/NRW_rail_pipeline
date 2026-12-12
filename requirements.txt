@@ -3,4 +3,4 @@ psycopg2-binary
 python-dotenv
 pandas
 joblib
-scikit-learn
+scikit-learn==1.10.0

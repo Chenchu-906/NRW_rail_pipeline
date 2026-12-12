@@ -65,7 +65,13 @@ def score_upcoming():
     ]
 
     # 1. Load trained model
-    model = joblib.load("rail_delay_model.joblib")
+    # 1. Load trained model (retrain automatically if sklearn version differs)
+    try:
+        model = joblib.load("rail_delay_model.joblib")
+    except (FileNotFoundError, TypeError, ValueError):
+        from train_model import train
+        train()
+        model = joblib.load("rail_delay_model.joblib")
 
     # 2. Compute probability of severe delay (>= 6 min) or cancellation
     df["delay_risk_prob"] = model.predict_proba(df[features])[:, 1].round(3)
