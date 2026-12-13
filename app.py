@@ -28,9 +28,9 @@ def get_database_url() -> str:
     return db_url
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=60)
 def run_query(sql: str) -> pd.DataFrame:
-    """Execute a read-only SQL query against Supabase with a 5-minute cache."""
+    """Execute a read-only SQL query against Supabase with a 60-second cache."""
     conn = psycopg2.connect(get_database_url())
     try:
         return pd.read_sql(sql, conn)
@@ -57,7 +57,8 @@ SELECT
 FROM pred_train_risks p
 JOIN fact_train_stops f ON p.stop_id = f.stop_id
 JOIN dim_stations s ON f.eva_no = s.eva_no
-ORDER BY f.planned_dep DESC
+WHERE f.planned_dep >= (NOW() AT TIME ZONE 'Europe/Berlin') - INTERVAL '15 minutes'
+ORDER BY f.planned_dep ASC
 LIMIT 200;
 """
 
@@ -123,7 +124,7 @@ LIMIT 300;
 st.title("🚆 NRW Rail Reliability & ML Delay Forecast Monitor")
 st.caption(
     "Deutsche Bahn Live API → GitHub Actions (15-min ETL + Daily Continuous Retraining) "
-    "→ Supabase PostgreSQL → Dual Random Forest (Risk Classifier + Delay Regressor)"
+    "→ Supabase PostgreSQL → Dual HistGradientBoosting (Risk Classifier + L1 Delay Regressor)"
 )
 
 with st.sidebar:
@@ -176,46 +177,72 @@ with tab1:
     st.subheader("Upcoming Departures: Predicted Delay (min) & Disruption Risk (≥ 6 min or Cancelled)")
 
     if df_live_view.empty:
-        st.info("No scored departures found for the selected filter yet.")
+        st.info("No upcoming scored departures found for the selected filter right now.")
     else:
-        risk_options = ["HIGH", "MEDIUM", "LOW"]
+        df_live_view["is_cancelled"] = df_live_view["is_cancelled"].fillna(False).astype(bool)
+        df_live_view["display_risk_level"] = df_live_view["risk_level"].where(
+            ~df_live_view["is_cancelled"], "CANCELLED"
+        )
+        df_live_view["live_status"] = df_live_view.apply(
+            lambda r: "CANCELLED"
+            if r["is_cancelled"]
+            else f"{0 if pd.isna(r['delay_min']) else int(r['delay_min'])} min",
+            axis=1,
+        )
+        df_live_view["display_est_delay"] = df_live_view["predicted_delay_min"].mask(
+            df_live_view["is_cancelled"], float("nan")
+        )
+
+        risk_options = ["CANCELLED", "HIGH", "MEDIUM", "LOW"]
         selected_risks = st.multiselect(
-            "Filter by ML Risk Tier",
+            "Filter by Status / ML Risk Tier",
             options=risk_options,
             default=risk_options,
         )
-        filtered_live = df_live_view[df_live_view["risk_level"].isin(selected_risks)].copy()
+        filtered_live = df_live_view[df_live_view["display_risk_level"].isin(selected_risks)].copy()
 
         if filtered_live.empty:
-            st.info("No departures match the selected risk tiers.")
+            st.info("No departures match the selected status or risk tiers.")
         else:
-            avg_est_delay = filtered_live["predicted_delay_min"].dropna().mean()
+            running_live = filtered_live[~filtered_live["is_cancelled"]]
+            avg_est_delay = running_live["display_est_delay"].dropna().mean()
             est_delay_label = f"{avg_est_delay:.1f} min" if pd.notna(avg_est_delay) else "—"
+            avg_live_delay = running_live["delay_min"].dropna().mean()
+            live_delay_label = f"{avg_live_delay:.1f} min" if pd.notna(avg_live_delay) else "—"
 
             c1, c2, c3, c4, c5 = st.columns(5)
-            c1.metric("Scored Departures", f"{len(filtered_live):,}")
-            c2.metric("High-Risk Alerts", int((filtered_live["risk_level"] == "HIGH").sum()))
+            c1.metric("Upcoming Departures", f"{len(filtered_live):,}")
+            c2.metric(
+                "High-Risk / Cancelled",
+                int(filtered_live["display_risk_level"].isin(["HIGH", "CANCELLED"]).sum()),
+            )
             c3.metric("Avg Risk Probability", f"{filtered_live['risk_pct'].mean():.1f}%")
             c4.metric("Avg Predicted Delay", est_delay_label)
-            c5.metric("Live Avg Delay", f"{filtered_live['delay_min'].mean():.1f} min")
+            c5.metric("Live Avg Delay (Running)", live_delay_label)
 
             def highlight_risk(val: str) -> str:
+                if val == "CANCELLED":
+                    return "background-color: #b91c1c55; color: #ff6b6b; font-weight: bold;"
                 if val == "HIGH":
                     return "background-color: #ff4b4b33; color: #ff4b4b; font-weight: bold;"
                 if val == "MEDIUM":
                     return "background-color: #ffa50033; color: #ffa500; font-weight: bold;"
                 return "background-color: #00cc9633; color: #00cc96; font-weight: bold;"
 
+            def highlight_status(val: str) -> str:
+                if val == "CANCELLED":
+                    return "background-color: #b91c1c55; color: #ff6b6b; font-weight: bold;"
+                return ""
+
             display_cols = [
                 "station_name",
                 "train_name",
                 "destination",
                 "planned_dep",
-                "delay_min",
-                "predicted_delay_min",
+                "live_status",
+                "display_est_delay",
                 "risk_pct",
-                "risk_level",
-                "is_cancelled",
+                "display_risk_level",
                 "planned_platform",
                 "actual_platform",
             ]
@@ -226,15 +253,15 @@ with tab1:
                     "train_name": "Train",
                     "destination": "Destination",
                     "planned_dep": "Planned Dep.",
-                    "delay_min": "Live Delay (min)",
-                    "predicted_delay_min": "Est. Delay (min)",
+                    "live_status": "Live Status",
+                    "display_est_delay": "Est. Delay (min)",
                     "risk_pct": "ML Risk (%)",
-                    "risk_level": "Risk Tier",
-                    "is_cancelled": "Cancelled",
+                    "display_risk_level": "Risk Tier",
                     "planned_platform": "Plan Plat.",
                     "actual_platform": "Actual Plat.",
                 })
                 .style.map(highlight_risk, subset=["Risk Tier"])
+                .map(highlight_status, subset=["Live Status"])
                 .format(
                     {"ML Risk (%)": "{:.1f}%", "Est. Delay (min)": "{:.1f}"},
                     na_rep="—",

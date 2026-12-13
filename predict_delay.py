@@ -71,7 +71,7 @@ FROM fact_train_stops f
 LEFT JOIN station_congestion sc ON f.eva_no = sc.eva_no
 LEFT JOIN line_congestion lc ON f.train_name = lc.train_name
 CROSS JOIN network_congestion nc
-WHERE f.planned_dep >= NOW() - INTERVAL '15 minutes';
+WHERE f.planned_dep >= (NOW() AT TIME ZONE 'Europe/Berlin') - INTERVAL '15 minutes';
 """
 
 
