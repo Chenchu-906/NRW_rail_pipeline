@@ -4,7 +4,8 @@ import requests
 import psycopg2
 from psycopg2.extras import execute_values
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -17,6 +18,7 @@ HEADERS = {
 BASE_URL = "https://apis.deutschebahn.com/db-api-marketplace/apis/timetables/v1"
 DATABASE_URL = os.environ["DATABASE_URL"]
 TARGET_STATIONS = ["8000142", "8000080", "8000266", "8000085"]
+BERLIN_TZ = ZoneInfo("Europe/Berlin")
 
 
 def parse_db_time(ts: str):
@@ -33,46 +35,53 @@ def log_pipeline_run(cur, eva_no, endpoint, status, latency_ms, count=0, error=N
 
 
 def fetch_and_merge_station(cur, eva_no: str) -> list:
-    now = datetime.now()
-    date_str = now.strftime("%y%m%d")
-    hour_str = now.strftime("%H")
-
-    # 1. Fetch /plan baseline
-    t0 = time.time()
-    plan_resp = requests.get(f"{BASE_URL}/plan/{eva_no}/{date_str}/{hour_str}", headers=HEADERS, timeout=15)
-    plan_latency = int((time.time() - t0) * 1000)
-    plan_resp.raise_for_status()
-    log_pipeline_run(cur, eva_no, "/plan", plan_resp.status_code, plan_latency)
-
+    berlin_now = datetime.now(BERLIN_TZ)
     stops = {}
-    for s in ET.fromstring(plan_resp.text).findall("s"):
-        stop_id = s.attrib.get("id")
-        tl = s.find("tl")
-        dp = s.find("dp")
-        if dp is not None and tl is not None:
-            cat = tl.attrib.get("c", "")
-            line = dp.attrib.get("l") or tl.attrib.get("n", "")
-            planned_dt = parse_db_time(dp.attrib.get("pt"))
-            planned_pp = dp.attrib.get("pp")
 
-            # Extract final destination from planned path (e.g. "Witten Hbf|Dortmund Hbf" -> "Dortmund Hbf")
-            ppth = dp.attrib.get("ppth", "")
-            destination = ppth.split("|")[-1].strip() if ppth else "Unknown"
+    # 1. Fetch /plan baseline for current hour AND next hour (prevents empty board near :55)
+    for hour_offset in (0, 1):
+        target_dt = berlin_now + timedelta(hours=hour_offset)
+        date_str = target_dt.strftime("%y%m%d")
+        hour_str = target_dt.strftime("%H")
 
-            stops[stop_id] = {
-                "stop_id": stop_id,
-                "eva_no": eva_no,
-                "train_name": f"{cat} {line}".strip(),
-                "destination": destination,
-                "planned_dep": planned_dt,
-                "actual_dep": planned_dt,
-                "planned_platform": planned_pp,
-                "actual_platform": planned_pp,
-                "delay_min": 0,
-                "is_cancelled": False
-            }
+        t0 = time.time()
+        plan_resp = requests.get(
+            f"{BASE_URL}/plan/{eva_no}/{date_str}/{hour_str}",
+            headers=HEADERS,
+            timeout=15,
+        )
+        plan_latency = int((time.time() - t0) * 1000)
+        plan_resp.raise_for_status()
+        log_pipeline_run(cur, eva_no, "/plan", plan_resp.status_code, plan_latency)
 
-    # 2. Fetch /fchg live changes
+        for s in ET.fromstring(plan_resp.text).findall("s"):
+            stop_id = s.attrib.get("id")
+            tl = s.find("tl")
+            dp = s.find("dp")
+            if dp is not None and tl is not None:
+                cat = tl.attrib.get("c", "")
+                line = dp.attrib.get("l") or tl.attrib.get("n", "")
+                planned_dt = parse_db_time(dp.attrib.get("pt"))
+                planned_pp = dp.attrib.get("pp")
+
+                # Extract final destination from planned path (e.g. "Witten Hbf|Dortmund Hbf" -> "Dortmund Hbf")
+                ppth = dp.attrib.get("ppth", "")
+                destination = ppth.split("|")[-1].strip() if ppth else "Unknown"
+
+                stops[stop_id] = {
+                    "stop_id": stop_id,
+                    "eva_no": eva_no,
+                    "train_name": f"{cat} {line}".strip(),
+                    "destination": destination,
+                    "planned_dep": planned_dt,
+                    "actual_dep": planned_dt,
+                    "planned_platform": planned_pp,
+                    "actual_platform": planned_pp,
+                    "delay_min": 0,
+                    "is_cancelled": False
+                }
+
+    # 2. Fetch /fchg live changes once and apply across both hours
     t1 = time.time()
     fchg_resp = requests.get(f"{BASE_URL}/fchg/{eva_no}", headers=HEADERS, timeout=15)
     fchg_latency = int((time.time() - t1) * 1000)
