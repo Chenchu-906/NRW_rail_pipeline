@@ -120,6 +120,28 @@ ORDER BY planned_dep DESC
 LIMIT 300;
 """
 
+FALLBACK_RISK_SQL = """
+SELECT
+    s.station_name,
+    f.train_name,
+    COALESCE(p.destination, f.destination, 'Unknown') AS destination,
+    f.planned_dep,
+    f.actual_dep,
+    f.delay_min,
+    f.is_cancelled,
+    f.planned_platform,
+    f.actual_platform,
+    p.predicted_delay_min,
+    ROUND(p.delay_risk_prob * 100, 1) AS risk_pct,
+    p.risk_level,
+    p.scored_at
+FROM pred_train_risks p
+JOIN fact_train_stops f ON p.stop_id = f.stop_id
+JOIN dim_stations s ON f.eva_no = s.eva_no
+ORDER BY f.planned_dep DESC
+LIMIT 200;
+"""
+
 # --- Header & Sidebar ---
 st.title("🚆 NRW Rail Reliability & ML Delay Forecast Monitor")
 st.caption(
@@ -174,10 +196,16 @@ tab1, tab2, tab3, tab4 = st.tabs([
 # TAB 1: LIVE DEPARTURE & DUAL ML FORECAST BOARD
 # =====================================================================
 with tab1:
+
     st.subheader("Upcoming Departures: Predicted Delay (min) & Disruption Risk (≥ 6 min or Cancelled)")
 
-    if df_live_view.empty:
-        st.info("No upcoming scored departures found for the selected filter right now.")
+
+    df_live = run_query(LIVE_RISK_SQL)
+    showing_fallback = False
+
+    if df_live.empty:
+        df_live = run_query(FALLBACK_RISK_SQL)
+        showing_fallback = True
     else:
         df_live_view["is_cancelled"] = df_live_view["is_cancelled"].fillna(False).astype(bool)
         df_live_view["display_risk_level"] = df_live_view["risk_level"].where(

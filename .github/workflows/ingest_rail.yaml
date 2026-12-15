@@ -2,33 +2,24 @@ name: NRW Rail Live Ingestion
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 jobs:
   ingest:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Install dependencies
         run: pip install -r requirements.txt
-
-      - name: Run DB Timetables ingestion
+      - name: Run DB Timetables ingestion & ML scoring
         env:
           DB_CLIENT_ID: ${{ secrets.DB_CLIENT_ID }}
           DB_API_KEY: ${{ secrets.DB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python Ingestion.py
-
-      - name: Score upcoming departures
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python predict_delay.py
+        run: |
+          python Ingestion.py
+          python predict_delay.py
