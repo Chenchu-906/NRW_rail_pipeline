@@ -2,8 +2,8 @@ name: NRW Rail Continuous Model Retraining
 
 on:
   schedule:
-    # Runs automatically every day at 03:00 UTC (04:00 CET)
-    - cron: '0 3 * * *'
+    # Runs automatically every day at 09:00 UTC (10:00 CET)
+    - cron: '0 10 * * *'
   workflow_dispatch:
 
 permissions:

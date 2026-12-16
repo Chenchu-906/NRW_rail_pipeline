@@ -12,12 +12,12 @@ An end-to-end, zero-cost data engineering and MLOps pipeline that ingests live D
 ```text
 Deutsche Bahn Timetables API (XML)
         │
-        ▼  (Triggered every 20 min via cron-job.org + on-demand UI button)
+        ▼  (Triggered every 30 min via cron-job.org + on-demand UI button)
 GitHub Actions Runner (Python ETL + ML Inference)
         │
         ├──► Ingestion.py      ──► Upserts live stops & platform changes into Supabase PostgreSQL
         ├──► predict_delay.py  ──► Scores upcoming departures (Risk Tier + Predicted Delay)
-        └──► train_model.py    ──► Daily 03:00 CET rolling 60-day retraining & quality gate
+        └──► train_model.py    ──► Daily 10:00 CET rolling 60-day retraining & quality gate
         │
         ▼
 Supabase PostgreSQL (Star Schema + Closed-Loop Audit Views)
@@ -30,12 +30,12 @@ Streamlit Community Cloud Dashboard (4-Tab Live Forecast, KPI, MLOps & SLA Monit
 
 ## ✨ Key Features
 
-- **20-Minute Automated ETL + On-Demand Live Refresh:** External `cron-job.org` scheduling calls GitHub's `workflow_dispatch` API reliably every 20 minutes (`Europe/Berlin`), paired with a cooldown-protected **Refresh Live Data** button in the Streamlit sidebar that dispatches an on-demand ingestion run and refreshes the UI once complete.
+- **20-Minute Automated ETL + On-Demand Live Refresh:** External `cron-job.org` scheduling calls GitHub's `workflow_dispatch` API reliably every 30 minutes (`Europe/Berlin`), paired with a cooldown-protected **Refresh Live Data** button in the Streamlit sidebar that dispatches an on-demand ingestion run and refreshes the UI once complete.
 - **Dual-Target Machine Learning Pipeline:**
   - **Disruption Risk Classifier (`HistGradientBoostingClassifier`):** Predicts the probability of severe disruption (`>= 6 min` delay or cancellation), assigning `HIGH`, `MEDIUM`, `LOW`, or `CANCELLED` status badges.
   - **Delay Duration Regressor (`HistGradientBoostingRegressor` with L1 loss):** Forecasts expected delay in minutes for active trains.
 - **Official DB Punctuality vs. True Commuter Reliability:** Quantifies the gap between Deutsche Bahn's official punctuality metric (`< 6 min` delay, *excluding* cancellations) and true commuter reliability (`< 6 min` out of *all* scheduled trains) across major NRW hubs (Hagen, Dortmund, Wuppertal, Düsseldorf, Münster, and surrounding corridor nodes).
-- **Daily Continuous Training & Closed-Loop Audit:** Automated retraining runs daily at `03:00` CET on a rolling 60-day window (`ops_model_metrics`), while `vw_prediction_accuracy` compares past forecasts against actual arrival/departure delays once trains complete their trips.
+- **Daily Continuous Training & Closed-Loop Audit:** Automated retraining runs daily at `10:00` CET on a rolling 60-day window (`ops_model_metrics`), while `vw_prediction_accuracy` compares past forecasts against actual arrival/departure delays once trains complete their trips.
 - **Pipeline SLA & API Observability:** Tracks Deutsche Bahn API uptime, response latency (ms), and upserted record counts in `ops_pipeline_logs`.
 
 ---
