@@ -1,7 +1,9 @@
 import os
+import time
 import pandas as pd
 import plotly.express as px
 import psycopg2
+import requests
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -13,19 +15,68 @@ st.set_page_config(
     layout="wide",
 )
 
+GITHUB_REPO = "Chenchu-906/NRW_rail_pipeline"
+WORKFLOW_FILE = "ingest_rail.yaml"
+COOLDOWN_SECONDS = 60
+
+
+def get_secret(key: str) -> str | None:
+    """Read a secret from Streamlit Cloud Secrets first, then local environment."""
+    try:
+        if key in st.secrets:
+            return st.secrets[key]
+    except Exception:
+        pass
+    return os.getenv(key)
+
 
 def get_database_url() -> str:
     """Read DATABASE_URL from Streamlit Cloud Secrets first, then local .env."""
-    try:
-        if "DATABASE_URL" in st.secrets:
-            return st.secrets["DATABASE_URL"]
-    except Exception:
-        pass
-    db_url = os.getenv("DATABASE_URL")
+    db_url = get_secret("DATABASE_URL")
     if not db_url:
         st.error("DATABASE_URL not found. Add it to .env locally or Streamlit Secrets in the cloud.")
         st.stop()
     return db_url
+
+
+def trigger_and_wait_for_ingestion(token: str, timeout_sec: int = 90) -> tuple[bool, str]:
+    """Trigger GitHub Actions workflow_dispatch and wait until the run finishes."""
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    dispatch_url = f"https://api.github.com/repos/{GITHUB_REPO}/actions/workflows/{WORKFLOW_FILE}/dispatches"
+    runs_url = f"https://api.github.com/repos/{GITHUB_REPO}/actions/workflows/{WORKFLOW_FILE}/runs?per_page=1"
+
+    prev_id = None
+    try:
+        prev_resp = requests.get(runs_url, headers=headers, timeout=10)
+        if prev_resp.ok and prev_resp.json().get("workflow_runs"):
+            prev_id = prev_resp.json()["workflow_runs"][0]["id"]
+
+        resp = requests.post(dispatch_url, headers=headers, json={"ref": "main"}, timeout=10)
+        if resp.status_code != 204:
+            return False, f"GitHub API returned HTTP {resp.status_code}. Reloading cached DB rows."
+
+        deadline = time.time() + timeout_sec
+        while time.time() < deadline:
+            time.sleep(4)
+            r = requests.get(runs_url, headers=headers, timeout=10)
+            if not r.ok:
+                continue
+            runs = r.json().get("workflow_runs", [])
+            if not runs:
+                continue
+            latest = runs[0]
+            if latest["id"] != prev_id and latest["status"] == "completed":
+                if latest["conclusion"] == "success":
+                    return True, "Live Deutsche Bahn feed & ML forecast updated!"
+                return False, f"Ingestion run finished with status: {latest['conclusion']}"
+
+        return False, "Ingestion triggered in background—click again in ~15s to view new rows."
+    except Exception as exc:
+        return False, f"Could not reach GitHub Actions ({exc}). Reloading latest DB rows."
 
 
 @st.cache_data(ttl=60)
@@ -59,6 +110,28 @@ JOIN fact_train_stops f ON p.stop_id = f.stop_id
 JOIN dim_stations s ON f.eva_no = s.eva_no
 WHERE f.planned_dep >= (NOW() AT TIME ZONE 'Europe/Berlin') - INTERVAL '15 minutes'
 ORDER BY f.planned_dep ASC
+LIMIT 200;
+"""
+
+FALLBACK_RISK_SQL = """
+SELECT
+    s.station_name,
+    f.train_name,
+    COALESCE(p.destination, f.destination, 'Unknown') AS destination,
+    f.planned_dep,
+    f.actual_dep,
+    f.delay_min,
+    f.is_cancelled,
+    f.planned_platform,
+    f.actual_platform,
+    p.predicted_delay_min,
+    ROUND(p.delay_risk_prob * 100, 1) AS risk_pct,
+    p.risk_level,
+    p.scored_at
+FROM pred_train_risks p
+JOIN fact_train_stops f ON p.stop_id = f.stop_id
+JOIN dim_stations s ON f.eva_no = s.eva_no
+ORDER BY f.planned_dep DESC
 LIMIT 200;
 """
 
@@ -120,40 +193,37 @@ ORDER BY planned_dep DESC
 LIMIT 300;
 """
 
-FALLBACK_RISK_SQL = """
-SELECT
-    s.station_name,
-    f.train_name,
-    COALESCE(p.destination, f.destination, 'Unknown') AS destination,
-    f.planned_dep,
-    f.actual_dep,
-    f.delay_min,
-    f.is_cancelled,
-    f.planned_platform,
-    f.actual_platform,
-    p.predicted_delay_min,
-    ROUND(p.delay_risk_prob * 100, 1) AS risk_pct,
-    p.risk_level,
-    p.scored_at
-FROM pred_train_risks p
-JOIN fact_train_stops f ON p.stop_id = f.stop_id
-JOIN dim_stations s ON f.eva_no = s.eva_no
-ORDER BY f.planned_dep DESC
-LIMIT 200;
-"""
-
 # --- Header & Sidebar ---
 st.title("🚆 NRW Rail Reliability & ML Delay Forecast Monitor")
 st.caption(
-    "Deutsche Bahn Live API → GitHub Actions (15-min ETL + Daily Continuous Retraining) "
+    "Deutsche Bahn Live API → GitHub Actions (20-min ETL + Daily Continuous Retraining) "
     "→ Supabase PostgreSQL → Dual HistGradientBoosting (Risk Classifier + L1 Delay Regressor)"
 )
 
+if "last_manual_trigger" not in st.session_state:
+    st.session_state.last_manual_trigger = 0.0
+
 with st.sidebar:
     st.header("Controls")
-    if st.button("🔄 Refresh Live Data"):
+    if st.button("🔄 Refresh Live Data", use_container_width=True):
+        gh_token = get_secret("GITHUB_TOKEN")
+        elapsed = time.time() - st.session_state.last_manual_trigger
+
+        if gh_token and elapsed >= COOLDOWN_SECONDS:
+            st.session_state.last_manual_trigger = time.time()
+            with st.spinner("Fetching live Deutsche Bahn data & scoring delays (~40s)..."):
+                ok, msg = trigger_and_wait_for_ingestion(gh_token)
+            if ok:
+                st.success(msg)
+            else:
+                st.info(msg)
+        elif gh_token and elapsed < COOLDOWN_SECONDS:
+            remaining = int(COOLDOWN_SECONDS - elapsed)
+            st.info(f"Recently refreshed—reloading latest DB rows (cooldown {remaining}s).")
+
         st.cache_data.clear()
         st.rerun()
+
     st.markdown("---")
     st.markdown(
         "**Punctuality Definitions**\n"
@@ -164,6 +234,11 @@ with st.sidebar:
 # Load datasets
 try:
     df_live = run_query(LIVE_RISK_SQL)
+    showing_fallback = False
+    if df_live.empty:
+        df_live = run_query(FALLBACK_RISK_SQL)
+        showing_fallback = True
+
     df_kpi = run_query(CORRIDOR_KPI_SQL)
     df_sla = run_query(PIPELINE_SLA_SQL)
     df_metrics = run_query(MODEL_METRICS_SQL)
@@ -196,16 +271,17 @@ tab1, tab2, tab3, tab4 = st.tabs([
 # TAB 1: LIVE DEPARTURE & DUAL ML FORECAST BOARD
 # =====================================================================
 with tab1:
-
     st.subheader("Upcoming Departures: Predicted Delay (min) & Disruption Risk (≥ 6 min or Cancelled)")
 
+    if not df_live_view.empty and "scored_at" in df_live_view.columns:
+        latest_ts = pd.to_datetime(df_live_view["scored_at"]).max()
+        status_note = f"Last live ingestion & ML forecast: **{latest_ts.strftime('%d %b %Y, %H:%M')} CET**"
+        if showing_fallback:
+            status_note += " *(showing most recently scored departures while waiting for next scheduled window)*"
+        st.caption(status_note)
 
-    df_live = run_query(LIVE_RISK_SQL)
-    showing_fallback = False
-
-    if df_live.empty:
-        df_live = run_query(FALLBACK_RISK_SQL)
-        showing_fallback = True
+    if df_live_view.empty:
+        st.info("No departure forecast rows found yet. Click 'Refresh Live Data' in the sidebar to run ingestion.")
     else:
         df_live_view["is_cancelled"] = df_live_view["is_cancelled"].fillna(False).astype(bool)
         df_live_view["display_risk_level"] = df_live_view["risk_level"].where(
@@ -501,7 +577,7 @@ with tab4:
             .agg(avg_latency_ms=("latency_ms", "mean"), records=("records_upserted", "sum"))
             .sort_values("run_hour")
         )
-        fig_sla = px.line(
+        fig_sla_chart = px.line(
             hourly_sla,
             x="run_hour",
             y="avg_latency_ms",
@@ -509,4 +585,4 @@ with tab4:
             title="Hourly Deutsche Bahn API Response Latency (ms)",
             labels={"run_hour": "Timestamp (UTC)", "avg_latency_ms": "Avg Latency (ms)"},
         )
-        st.plotly_chart(fig_sla, use_container_width=True)
+        st.plotly_chart(fig_sla_chart, use_container_width=True)
