@@ -16,10 +16,10 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
 
   String _selectedEvaNo = nrwStations.first.evaNo;
   String _destinationQuery = '';
-  DateTime? _customDepartureTime; // null = "Now"
+  DateTime? _customDepartureTime;
   int _currentTab = 0;
-  String _selectedRiskFilter = 'ALL'; // ALL, HIGH, MEDIUM, LOW
-  bool _sortByRisk = false; // false = Soonest first, true = Highest risk first
+  String _selectedRiskFilter = 'ALL';
+  bool _sortByRisk = false;
 
   Future<List<TrainRisk>>? _risksFuture;
   Future<List<LiveAlert>>? _alertsFuture;
@@ -159,45 +159,45 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
   Color _riskColor(String level) {
     switch (level.toUpperCase()) {
       case 'CANCELLED':
-        return Colors.red.shade900;
+        return const Color(0xFF991B1B);
       case 'HIGH':
-        return Colors.red.shade600;
+        return const Color(0xFFDC2626);
       case 'MEDIUM':
-        return Colors.orange.shade700;
+        return const Color(0xFFD97706);
       default:
-        return Colors.green.shade700;
+        return const Color(0xFF15803D);
     }
   }
 
   Color _liveStatusColor(TrainRisk item) {
-    if (item.isCancelled) return Colors.red.shade900;
-    if (!item.hasLiveStatus) return Colors.blueGrey.shade600;
-    if (item.liveDelayMin >= 6) return Colors.red.shade600;
-    if (item.liveDelayMin >= 2) return Colors.orange.shade700;
-    return Colors.green.shade700;
+    if (item.isCancelled) return const Color(0xFF991B1B);
+    if (!item.hasLiveStatus) return Colors.blueGrey;
+    if (item.liveDelayMin >= 6) return const Color(0xFFDC2626);
+    if (item.liveDelayMin >= 2) return const Color(0xFFD97706);
+    return const Color(0xFF15803D);
   }
 
   String _liveStatusText(TrainRisk item) {
     if (item.isCancelled) return 'CANCELLED';
-    if (!item.hasLiveStatus) return 'No live feed';
+    if (!item.hasLiveStatus) return 'No feed';
     if (item.liveDelayMin < 1) return 'On time';
-    return '+${item.liveDelayMin.round()} min (${_formatTime(item.liveDep)})';
+    return '+${item.liveDelayMin.round()}m (${_formatTime(item.liveDep)})';
   }
 
   Color _categoryColor(String cat) {
     switch (cat) {
       case 'ICE':
       case 'IC':
-        return Colors.red.shade700;
+        return const Color(0xFFB91C1C);
       case 'FLX':
-        return Colors.lightGreen.shade700;
+        return const Color(0xFF4D7C0F);
       case 'S':
-        return Colors.teal.shade700;
+        return const Color(0xFF0F766E);
       case 'RE':
       case 'RB':
-        return Colors.indigo.shade600;
+        return const Color(0xFF1D4ED8);
       default:
-        return Colors.blueGrey.shade600;
+        return const Color(0xFF475569);
     }
   }
 
@@ -219,15 +219,139 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
     return 'in ${hrs}h ${mins}m';
   }
 
+  BoxDecoration _cardDecoration(BuildContext context, {Color? borderColor}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return BoxDecoration(
+      color: isDark ? const Color(0xFF111827) : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: borderColor ??
+            (isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFFE2E8F0)),
+      ),
+      boxShadow: isDark
+          ? []
+          : [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.04),
+          blurRadius: 10,
+          offset: const Offset(0, 3),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeroHeader(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        18,
+        MediaQuery.of(context).padding.top + 12,
+        18,
+        16,
+      ),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.train_rounded, color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'NRW Rail Monitor',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF4ADE80),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Proactive AI Risk • ${_stationNameFor(_selectedEvaNo)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.8),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_currentTab != 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _selectedEvaNo,
+                  dropdownColor: const Color(0xFF1E293B),
+                  iconEnabledColor: Colors.white,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  items: nrwStations
+                      .map(
+                        (s) => DropdownMenuItem<String>(
+                      value: s.evaNo,
+                      child: Text(s.name),
+                    ),
+                  )
+                      .toList(),
+                  onChanged: _onStationChanged,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _showTrainDetails(TrainRisk item) {
     final badgeColor = item.isCancelled
-        ? Colors.red.shade900
+        ? const Color(0xFF991B1B)
         : _riskColor(item.riskLevel);
     final liveColor = _liveStatusColor(item);
 
     String advice = 'Normal operations expected. Standard buffer is fine.';
     if (item.isCancelled) {
-      advice = 'This train is marked CANCELLED in Deutsche Bahn live data. Look for an alternative connection immediately.';
+      advice =
+      'This train is marked CANCELLED in Deutsche Bahn live data. Look for an alternative connection immediately.';
     } else if (item.isEarlyWarning) {
       advice =
       'Early Warning: DB currently reports this train on time, but our model detects high disruption risk from live corridor congestion. Plan an earlier backup.';
@@ -242,6 +366,9 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (context) {
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -301,7 +428,7 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'From ${_stationNameFor(_selectedEvaNo)} → ${item.destination}',
+                '${_stationNameFor(_selectedEvaNo)} → ${item.destination}',
                 style: TextStyle(
                   fontSize: 14,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -311,13 +438,13 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
                 const SizedBox(height: 4),
                 Text(
                   item.platformChanged
-                      ? 'Platform changed: Gl. ${item.plannedPlatform} → Gl. ${item.actualPlatform}'
+                      ? 'Platform swap: Gl. ${item.plannedPlatform} → Gl. ${item.actualPlatform}'
                       : 'Platform: Gl. ${item.displayPlatform}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: item.platformChanged
-                        ? Colors.purple.shade700
+                        ? Colors.purple.shade600
                         : Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
@@ -329,7 +456,7 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
                     child: _detailMetric(
                       'Scheduled',
                       _formatTime(item.plannedDep),
-                      Colors.indigo,
+                      const Color(0xFF1E3A8A),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -359,20 +486,26 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
               const SizedBox(height: 14),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
                   color: badgeColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: badgeColor.withValues(alpha: 0.25)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline, color: badgeColor, size: 18),
+                    Icon(Icons.auto_awesome, color: badgeColor, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         advice,
-                        style: TextStyle(fontSize: 13, color: badgeColor),
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: badgeColor,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -395,10 +528,11 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
 
   Widget _detailMetric(String label, String value, Color accent) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.18)),
       ),
       child: Column(
         children: [
@@ -431,162 +565,260 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
       if (quickDests.length >= 6) break;
     }
 
-    return Card(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: _cardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // Route timeline graphic (origin dot -> line -> destination pin)
+              Column(
+                children: [
+                  Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1D4ED8),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFF93C5FD),
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 2,
+                    height: 30,
+                    margin: const EdgeInsets.symmetric(vertical: 3),
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                  const Icon(
+                    Icons.place_rounded,
+                    size: 16,
+                    color: Color(0xFFDC2626),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _selectedEvaNo,
+                          isExpanded: true,
+                          isDense: true,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.my_location,
-                              size: 18,
-                              color: Colors.indigo,
-                            ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'From:',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                          items: nrwStations
+                              .map(
+                                (s) => DropdownMenuItem<String>(
+                              value: s.evaNo,
+                              child: Text(
+                                s.name,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: _selectedEvaNo,
-                                  isExpanded: true,
-                                  isDense: true,
-                                  items: nrwStations
-                                      .map(
-                                        (s) => DropdownMenuItem<String>(
-                                      value: s.evaNo,
-                                      child: Text(
-                                        s.name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                      .toList(),
-                                  onChanged: _onStationChanged,
-                                ),
-                              ),
-                            ),
-                          ],
+                          )
+                              .toList(),
+                          onChanged: _onStationChanged,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _destController,
-                        onChanged: (val) =>
-                            setState(() => _destinationQuery = val),
-                        decoration: InputDecoration(
-                          hintText: 'To: Destination or train (e.g. Köln, RE13)',
-                          prefixIcon: const Icon(
-                            Icons.place_outlined,
-                            size: 19,
-                            color: Colors.redAccent,
-                          ),
-                          suffixIcon: _destinationQuery.isEmpty
-                              ? null
-                              : IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _destController.clear();
-                              setState(() => _destinationQuery = '');
-                            },
-                          ),
-                          isDense: true,
-                          contentPadding:
-                          const EdgeInsets.symmetric(vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _destController,
+                      onChanged: (val) =>
+                          setState(() => _destinationQuery = val),
+                      style: const TextStyle(fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: 'Destination or train (e.g. Köln, RE13)',
+                        filled: true,
+                        fillColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.45),
+                        suffixIcon: _destinationQuery.isEmpty
+                            ? null
+                            : IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _destController.clear();
+                            setState(() => _destinationQuery = '');
+                          },
+                        ),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Swap From & To',
+                onPressed: _swapStations,
+                icon: const Icon(Icons.swap_vert_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _pickDepartureTime,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 15,
+                        color: Color(0xFF1E3A8A),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _customDepartureTime == null
+                            ? 'Depart: Now'
+                            : 'Depart: ${_formatTime(_customDepartureTime)}+',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E3A8A),
                         ),
                       ),
                     ],
                   ),
                 ),
+              ),
+              if (_customDepartureTime != null) ...[
                 const SizedBox(width: 6),
-                IconButton.filledTonal(
-                  tooltip: 'Swap From & To',
-                  onPressed: _swapStations,
-                  icon: const Icon(Icons.swap_vert),
+                InkWell(
+                  onTap: _resetDepartureTime,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Text(
+                      'Reset',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.schedule, size: 16),
-                  label: Text(
-                    _customDepartureTime == null
-                        ? 'Depart: Now'
-                        : 'Depart: ${_formatTime(_customDepartureTime)}+',
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => setState(() => _sortByRisk = !_sortByRisk),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
                   ),
-                  onPressed: _pickDepartureTime,
-                ),
-                if (_customDepartureTime != null) ...[
-                  const SizedBox(width: 6),
-                  TextButton(
-                    onPressed: _resetDepartureTime,
-                    child: const Text('Reset to Now'),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                ],
-                const Spacer(),
-                ActionChip(
-                  avatar: const Icon(Icons.sort, size: 16),
-                  label: Text(_sortByRisk ? 'Risk' : 'Soonest'),
-                  onPressed: () {
-                    setState(() => _sortByRisk = !_sortByRisk);
-                  },
-                ),
-              ],
-            ),
-            if (quickDests.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final dest in quickDests)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            dest,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onPressed: () {
-                            _destController.text = dest;
-                            setState(() => _destinationQuery = dest);
-                          },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.sort_rounded, size: 15),
+                      const SizedBox(width: 5),
+                      Text(
+                        _sortByRisk ? 'Sort: Risk' : 'Sort: Soonest',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
+          ),
+          if (quickDests.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final dest in quickDests)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          _destController.text = dest;
+                          setState(() => _destinationQuery = dest);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant,
+                            ),
+                          ),
+                          child: Text(
+                            dest,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -598,22 +830,26 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
     final earlyWarnings = items.where((e) => e.isEarlyWarning).length;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
       child: Row(
         children: [
-          Expanded(child: _kpiTile('HIGH', '$highCount', Colors.red.shade600)),
-          const SizedBox(width: 8),
           Expanded(
-            child: _kpiTile('MEDIUM', '$medCount', Colors.orange.shade700),
+            child: _kpiTile('HIGH', '$highCount', const Color(0xFFDC2626)),
           ),
           const SizedBox(width: 8),
-          Expanded(child: _kpiTile('LOW', '$lowCount', Colors.green.shade700)),
+          Expanded(
+            child: _kpiTile('MED', '$medCount', const Color(0xFFD97706)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _kpiTile('LOW', '$lowCount', const Color(0xFF15803D)),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: _kpiTile(
               'EARLY WARN',
               '$earlyWarnings',
-              Colors.deepPurple.shade600,
+              const Color(0xFF6D28D9),
             ),
           ),
         ],
@@ -623,19 +859,18 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
 
   Widget _kpiTile(String label, String value, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+      decoration: _cardDecoration(
+        context,
+        borderColor: color.withValues(alpha: 0.25),
       ),
       child: Column(
         children: [
           Text(
             value,
             style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
               color: color,
             ),
           ),
@@ -643,12 +878,300 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: color,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+              color: color.withValues(alpha: 0.85),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDepartureCard(TrainRisk item) {
+    final badgeColor = item.isCancelled
+        ? const Color(0xFF991B1B)
+        : _riskColor(item.riskLevel);
+    final liveColor = _liveStatusColor(item);
+    final catColor = _categoryColor(item.category);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: _cardDecoration(context),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _showTrainDetails(item),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left colored risk strip
+              Container(width: 4.5, color: badgeColor),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Scheduled time + countdown + platform pill
+                          SizedBox(
+                            width: 66,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _formatTime(item.plannedDep),
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                    decoration: item.isCancelled
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                                ),
+                                Text(
+                                  _formatCountdown(item.plannedDep),
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
+                                if (item.displayPlatform.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: item.platformChanged
+                                          ? Colors.purple.withValues(alpha: 0.12)
+                                          : Theme.of(context)
+                                          .colorScheme
+                                          .surfaceContainerHighest
+                                          .withValues(alpha: 0.6),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: Text(
+                                      item.platformChanged
+                                          ? 'Gl.${item.plannedPlatform}→${item.actualPlatform}'
+                                          : 'Gl. ${item.displayPlatform}',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: item.platformChanged
+                                            ? Colors.purple.shade700
+                                            : Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          // Train badge, name & destination
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: catColor,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        item.category,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        item.trainName,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.destination.isEmpty
+                                      ? 'Unknown destination'
+                                      : '→ ${item.destination}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          // Risk badge + Early Warning pill
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  item.isCancelled
+                                      ? 'CANCELLED'
+                                      : '${(item.delayRiskProb * 100).round()}% ${item.riskLevel}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                              if (item.isEarlyWarning) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF6D28D9)
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'EARLY WARN',
+                                    style: TextStyle(
+                                      color: Color(0xFF6D28D9),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 9,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      // DB Live vs. AI Forecast comparison strip
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.sensors_rounded,
+                                    size: 13,
+                                    color: liveColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Text(
+                                    'DB: ',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      _liveStatusText(item),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: liveColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 14,
+                              margin: const EdgeInsets.symmetric(horizontal: 8),
+                              color:
+                              Theme.of(context).colorScheme.outlineVariant,
+                            ),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 13,
+                                  color: _riskColor(item.riskLevel),
+                                ),
+                                const SizedBox(width: 4),
+                                const Text(
+                                  'AI: ',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '${_formatTime(item.estimatedDep)} (+${item.predictedDelayMin.toStringAsFixed(1)}m)',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _riskColor(item.riskLevel),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -695,36 +1218,44 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
             });
           }
 
-          return Column(
-            children: [
-              _buildJourneyCard(allItems),
-              _buildSummaryStrip(filtered),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Row(
-                  children: [
-                    for (final level in ['ALL', 'HIGH', 'MEDIUM', 'LOW'])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(level),
-                          selected: _selectedRiskFilter == level,
-                          onSelected: (_) {
-                            setState(() => _selectedRiskFilter = level);
-                          },
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(child: _buildJourneyCard(allItems)),
+              SliverToBoxAdapter(child: _buildSummaryStrip(filtered)),
+              SliverToBoxAdapter(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                  child: Row(
+                    children: [
+                      for (final level in ['ALL', 'HIGH', 'MEDIUM', 'LOW'])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              level,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            selected: _selectedRiskFilter == level,
+                            onSelected: (_) {
+                              setState(() => _selectedRiskFilter = level);
+                            },
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-              Expanded(
-                child: filtered.isEmpty
-                    ? ListView(
-                  padding: const EdgeInsets.all(24),
-                  children: [
-                    Center(
+              if (filtered.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
                       child: Text(
                         q.isEmpty
                             ? 'No upcoming departures found for ${_stationNameFor(_selectedEvaNo)}.'
@@ -732,298 +1263,18 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                  ],
+                  ),
                 )
-                    : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final item = filtered[index];
-                    final badgeColor = item.isCancelled
-                        ? Colors.red.shade900
-                        : _riskColor(item.riskLevel);
-                    final liveColor = _liveStatusColor(item);
-                    final catColor = _categoryColor(item.category);
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _showTrainDetails(item),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                                children: [
-                                  // Scheduled time + countdown + platform
-                                  SizedBox(
-                                    width: 64,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _formatTime(item.plannedDep),
-                                          style: TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.bold,
-                                            decoration: item.isCancelled
-                                                ? TextDecoration
-                                                .lineThrough
-                                                : null,
-                                          ),
-                                        ),
-                                        Text(
-                                          _formatCountdown(
-                                            item.plannedDep,
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                        ),
-                                        if (item.displayPlatform
-                                            .isNotEmpty) ...[
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            item.platformChanged
-                                                ? 'Gl. ${item.plannedPlatform}→${item.actualPlatform}'
-                                                : 'Gl. ${item.displayPlatform}',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                              color: item.platformChanged
-                                                  ? Colors.purple.shade700
-                                                  : Colors
-                                                  .blueGrey.shade700,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  // Train name + destination
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets
-                                                  .symmetric(
-                                                horizontal: 6,
-                                                vertical: 2,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: catColor,
-                                                borderRadius:
-                                                BorderRadius.circular(
-                                                  6,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                item.category,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight:
-                                                  FontWeight.bold,
-                                                  fontSize: 10,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Text(
-                                                item.trainName,
-                                                overflow:
-                                                TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontWeight:
-                                                  FontWeight.bold,
-                                                  fontSize: 15,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          item.destination.isEmpty
-                                              ? 'Unknown destination'
-                                              : '→ ${item.destination}',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  // Risk badge
-                                  Column(
-                                    crossAxisAlignment:
-                                    CrossAxisAlignment.end,
-                                    children: [
-                                      Container(
-                                        padding:
-                                        const EdgeInsets.symmetric(
-                                          horizontal: 9,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: badgeColor,
-                                          borderRadius:
-                                          BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          item.isCancelled
-                                              ? 'CANCELLED'
-                                              : '${(item.delayRiskProb * 100).round()}% ${item.riskLevel}',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                      if (item.isEarlyWarning) ...[
-                                        const SizedBox(height: 4),
-                                        Container(
-                                          padding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors
-                                                .deepPurple.shade50,
-                                            borderRadius:
-                                            BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: Colors
-                                                  .deepPurple.shade300,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'EARLY WARNING',
-                                            style: TextStyle(
-                                              color: Colors
-                                                  .deepPurple.shade700,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 9,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              // DB Live vs. AI Forecast comparison bar
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .surfaceContainerHighest
-                                      .withValues(alpha: 0.45),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          const Text(
-                                            'DB Live: ',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          Flexible(
-                                            child: Text(
-                                              _liveStatusText(item),
-                                              overflow:
-                                              TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight:
-                                                FontWeight.bold,
-                                                color: liveColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Row(
-                                      children: [
-                                        const Text(
-                                          'AI: ',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${_formatTime(item.estimatedDep)} (+${item.predictedDelayMin.toStringAsFixed(1)}m)',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: _riskColor(
-                                              item.riskLevel,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: item.isCancelled
-                                      ? 1.0
-                                      : item.delayRiskProb
-                                      .clamp(0.0, 1.0),
-                                  minHeight: 4,
-                                  backgroundColor:
-                                  badgeColor.withValues(alpha: 0.15),
-                                  valueColor:
-                                  AlwaysStoppedAnimation<Color>(
-                                    badgeColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                          (context, index) => _buildDepartureCard(filtered[index]),
+                      childCount: filtered.length,
+                    ),
+                  ),
                 ),
-              ),
             ],
           );
         },
@@ -1054,31 +1305,35 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
           final alerts = snapshot.data ?? [];
           if (alerts.isEmpty) {
             return ListView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(32),
               children: [
-                Center(
-                  child: Text(
-                    'No recent cancellations, ≥6 min delays, or platform swaps at ${_stationNameFor(_selectedEvaNo)}.',
-                    textAlign: TextAlign.center,
-                  ),
+                Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 48,
+                  color: Colors.green.shade600,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'All clear at ${_stationNameFor(_selectedEvaNo)}.\nNo cancellations, ≥6 min delays, or platform swaps in the last 2 hours.',
+                  textAlign: TextAlign.center,
                 ),
               ],
             );
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
             itemCount: alerts.length,
             itemBuilder: (context, index) {
               final alert = alerts[index];
               final isCancel = alert.isCancelled;
               final accent = isCancel
-                  ? Colors.red.shade900
+                  ? const Color(0xFF991B1B)
                   : alert.platformChanged
-                  ? Colors.purple.shade700
-                  : Colors.orange.shade800;
+                  ? const Color(0xFF7E22CE)
+                  : const Color(0xFFD97706);
 
-              String statusLabel = '+${alert.delayMin.round()} min delay';
+              String statusLabel = '+${alert.delayMin.round()} min';
               if (isCancel) {
                 statusLabel = 'CANCELLED';
               } else if (alert.platformChanged) {
@@ -1086,46 +1341,61 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
                 'Gl. ${alert.plannedPlatform} → ${alert.actualPlatform}';
               }
 
-              return Card(
+              return Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: accent.withValues(alpha: 0.15),
-                    child: Icon(
-                      isCancel
-                          ? Icons.cancel_outlined
-                          : alert.platformChanged
-                          ? Icons.compare_arrows
-                          : Icons.schedule,
-                      color: accent,
-                    ),
-                  ),
-                  title: Text(
-                    '${_formatTime(alert.plannedDep)} • ${alert.trainName}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    alert.destination.isEmpty
-                        ? 'Platform ${alert.actualPlatform}'
-                        : '→ ${alert.destination}',
-                  ),
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      statusLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11,
+                decoration: _cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      Container(width: 4.5, color: accent),
+                      Expanded(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: accent.withValues(alpha: 0.14),
+                            child: Icon(
+                              isCancel
+                                  ? Icons.cancel_rounded
+                                  : alert.platformChanged
+                                  ? Icons.compare_arrows_rounded
+                                  : Icons.schedule_rounded,
+                              color: accent,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            '${_formatTime(alert.plannedDep)} • ${alert.trainName}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            alert.destination.isEmpty
+                                ? 'Platform ${alert.actualPlatform}'
+                                : '→ ${alert.destination}',
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               );
@@ -1133,6 +1403,41 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildReliabilityBar(String label, double pct, Color color) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              '${pct.toStringAsFixed(1)}%',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: (pct / 100).clamp(0.0, 1.0),
+            minHeight: 8,
+            backgroundColor: color.withValues(alpha: 0.14),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1165,79 +1470,105 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
           }
 
           return ListView(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
             children: [
-              Text(
-                '${_stationNameFor(_selectedEvaNo)} • Last ${stats.totalStops} Departures',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+              // Reliability Scorecard
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: _cardDecoration(context),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_stationNameFor(_selectedEvaNo)} Scorecard',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Based on last ${stats.totalStops} completed departures',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildReliabilityBar(
+                      'Official DB Punctuality (excl. cancellations)',
+                      stats.dbPunctualityPct,
+                      const Color(0xFF1D4ED8),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildReliabilityBar(
+                      'True Commuter Reliability (incl. cancellations)',
+                      stats.trueReliabilityPct,
+                      const Color(0xFF0F766E),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _kpiTile(
-                      'DB PUNCTUALITY',
-                      '${stats.dbPunctualityPct.toStringAsFixed(1)}%',
-                      Colors.indigo.shade600,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _kpiTile(
-                      'TRUE RELIABILITY',
-                      '${stats.trueReliabilityPct.toStringAsFixed(1)}%',
-                      Colors.teal.shade700,
-                    ),
-                  ),
-                ],
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: _kpiTile(
-                      'CANCELLED',
+                      'CANCELLATION RATE',
                       '${stats.cancelRatePct.toStringAsFixed(1)}%',
-                      Colors.red.shade700,
+                      const Color(0xFFDC2626),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _kpiTile(
-                      'AVG DELAY',
-                      '+${stats.avgDelayMin.toStringAsFixed(1)}m',
-                      Colors.orange.shade800,
+                      'AVERAGE DELAY',
+                      '+${stats.avgDelayMin.toStringAsFixed(1)} min',
+                      const Color(0xFFD97706),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              const Text(
-                'Most Delayed Lines',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              const SizedBox(height: 18),
+              const Padding(
+                padding: EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
+                  'Most Delayed Lines',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
               ),
-              const SizedBox(height: 8),
               for (final line in stats.worstLines)
-                Card(
+                Container(
                   margin: const EdgeInsets.only(bottom: 8),
+                  decoration: _cardDecoration(context),
                   child: ListTile(
                     title: Text(
                       line.trainName,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
                       '${line.totalRuns} stops • ${line.reliabilityPct.toStringAsFixed(0)}% on-time',
                     ),
-                    trailing: Text(
-                      '+${line.avgDelayMin.toStringAsFixed(1)} min',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: line.avgDelayMin >= 6
-                            ? Colors.red.shade600
-                            : Colors.orange.shade700,
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (line.avgDelayMin >= 6
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFFD97706))
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '+${line.avgDelayMin.toStringAsFixed(1)} min',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          color: line.avgDelayMin >= 6
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFFD97706),
+                        ),
                       ),
                     ),
                   ),
@@ -1258,38 +1589,19 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
     ];
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('NRW Rail Monitor'),
-        actions: [
-          if (_currentTab != 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedEvaNo,
-                  dropdownColor: Theme.of(context).colorScheme.surfaceContainer,
-                  items: nrwStations
-                      .map(
-                        (s) => DropdownMenuItem<String>(
-                      value: s.evaNo,
-                      child: Text(s.name),
-                    ),
-                  )
-                      .toList(),
-                  onChanged: _onStationChanged,
-                ),
-              ),
-            ),
+      body: Column(
+        children: [
+          _buildHeroHeader(context),
+          Expanded(child: pages[_currentTab]),
         ],
       ),
-      body: pages[_currentTab],
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentTab,
         onDestinationSelected: (idx) => setState(() => _currentTab = idx),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.train_outlined),
-            selectedIcon: Icon(Icons.train),
+            selectedIcon: Icon(Icons.train_rounded),
             label: 'Departures',
           ),
           NavigationDestination(
@@ -1299,7 +1611,7 @@ class _CommuteHomeScreenState extends State<CommuteHomeScreen> {
           ),
           NavigationDestination(
             icon: Icon(Icons.analytics_outlined),
-            selectedIcon: Icon(Icons.analytics),
+            selectedIcon: Icon(Icons.analytics_rounded),
             label: 'Stats',
           ),
         ],

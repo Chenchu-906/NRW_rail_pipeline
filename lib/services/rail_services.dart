@@ -59,6 +59,19 @@ class TrainRisk {
     if (plannedDep == null) return null;
     return plannedDep!.add(Duration(minutes: liveDelayMin.round()));
   }
+  DateTime? get effectiveDep {
+    if (plannedDep == null) return null;
+    if (hasLiveStatus && !isCancelled && liveDelayMin > 0) {
+      return liveDep;
+    }
+    return plannedDep;
+  }
+
+  bool get hasDeparted {
+    final dep = effectiveDep;
+    if (dep == null) return false;
+    return dep.isBefore(DateTime.now());
+  }
 
   bool get platformChanged =>
       plannedPlatform.isNotEmpty &&
@@ -236,7 +249,9 @@ class RailService {
       }
       results.add(TrainRisk.fromJoined(row, matchedLive));
     }
-
+    if (fromTime == null) {
+      return results.where((t) => !t.hasDeparted).toList();
+    }
     return results;
   }
 
